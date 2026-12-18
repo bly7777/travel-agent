@@ -34,6 +34,40 @@ EXAMPLES = [
 ]
 
 
+def render_trace_sidebar(res: AgentResult | None) -> None:
+    """侧栏小接口：调用轨迹与运行记录 JSON 下载（面向调试与答辩，普通使用无需展开）。"""
+    with st.expander("调用轨迹 · 运行记录", expanded=False):
+        if res is None or not res.trace:
+            st.caption("完成一次规划后，可在此查看每一步调用记录，并下载运行记录（JSON）。")
+            return
+        u = res.usage or {}
+        st.caption(
+            f"模型调用 {u.get('llm_calls', 0)} 次 ｜ 工具调用 {u.get('tool_ok', 0)}/{u.get('tool_calls', 0)} 成功"
+            f" ｜ 估算费用 ¥{float(u.get('cost_cny') or 0):.4f}"
+        )
+        rows = []
+        for t in res.trace:
+            rows.append({
+                "步": t["step"],
+                "阶段": t["phase"],
+                "工具": t["tool"],
+                "耗时(ms)": t["latency_ms"],
+                "成功": "是" if t["ok"] else "否",
+                "说明": str(t.get("result") or t.get("error") or "")[:160],
+            })
+        if rows:
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        if res.run_file and Path(res.run_file).exists():
+            st.download_button(
+                "下载运行记录（JSON，含行程/预算/校验/轨迹）",
+                Path(res.run_file).read_text(encoding="utf-8"),
+                file_name=Path(res.run_file).name,
+                mime="application/json",
+                width="stretch",
+                key=f"dl_json_{res.run_file}",
+            )
+
+
 # ==========================================================================
 # 侧栏
 # ==========================================================================
@@ -83,9 +117,9 @@ with st.sidebar:
         ss.last_result = None
         st.rerun()
 
-    # 侧栏“小接口”：调用轨迹与运行记录 JSON 下载（脚本末尾填充内容）
+    # 侧栏“小接口”：调用轨迹与运行记录 JSON 下载（默认折叠，不打扰主界面）
     st.divider()
-    trace_slot = st.container()
+    render_trace_sidebar(ss.last_result)
 
 
 # ==========================================================================
@@ -98,92 +132,13 @@ def get_agent() -> TravelAgent:
 
 
 def run_agent(text: str) -> AgentResult:
+    """调用 Agent 完成一次规划（使用原生 spinner 等待，避免复杂占位符更新在前端引发的渲染异常）。"""
     agent = get_agent()
-    events: list[dict] = []
     with st.chat_message("assistant"):
-        box = st.status("Agent 正在规划：抽取需求 → 自主调用工具 → 程序校验 → 输出行程…", expanded=True)
-        area = box.empty()
-
-        def on_event(kind: str, payload) -> None:
-            if kind == "status":
-                events.append({"type": "status", "text": str(payload)})
-            elif kind == "trace":
-                events.append({"type": "trace", "t": payload})
-            try:
-                lines: list[str] = []
-                for e in events[-8:]:
-                    if e["type"] == "status":
-                        lines.append("- " + e["text"])
-                    else:
-                        t = e["t"]
-                        if t["tool"] == "LLM":
-                            if t.get("thought"):
-                                lines.append(f"- 思考：{str(t['thought'])[:120]}")
-                            lines.append(f"- 模型决策：{t.get('result')}")
-                        else:
-                            mark = "成功" if t["ok"] else "失败"
-                            line = f"- 工具 `{t['tool']}`：{mark}（{t['latency_ms']} ms）"
-                            if t.get("degraded"):
-                                line += " [降级/估算]"
-                            if t.get("retried"):
-                                line += " [含重试]"
-                            if not t["ok"] and t.get("error"):
-                                line += f" {str(t['error'])[:80]}"
-                            lines.append(line)
-                area.markdown("  \n".join(lines))
-            except Exception:  # noqa: BLE001
-                pass
-
-        agent.on_event = on_event
-        res = agent.handle(text)
-        agent.on_event = None
-        label_map = {
-            "done": "规划完成，全部硬约束校验通过",
-            "done_with_issues": "规划完成（仍有未解决的违规项，输出的是最佳版本）",
-            "clarify": "需要补充信息",
-            "error": "未能完成",
-        }
-        box.update(
-            label=label_map.get(res.status, res.status),
-            state="error" if res.status == "error" else "complete",
-            expanded=False,
-        )
+        with st.spinner("助手正在规划：查天气、选景点、算路线与预算，并校验行程…（约 20–40 秒）"):
+            res = agent.handle(text)
     ss.last_result = res
     return res
-
-
-def render_trace_sidebar(res: AgentResult | None) -> None:
-    """侧栏小接口：调用轨迹与运行记录 JSON 下载（面向调试与答辩，普通使用无需展开）。"""
-    with st.expander("调用轨迹 · 运行记录", expanded=False):
-        if res is None or not res.trace:
-            st.caption("完成一次规划后，可在此查看每一步调用记录，并下载运行记录（JSON）。")
-            return
-        u = res.usage or {}
-        st.caption(
-            f"模型调用 {u.get('llm_calls', 0)} 次 ｜ 工具调用 {u.get('tool_ok', 0)}/{u.get('tool_calls', 0)} 成功"
-            f" ｜ 估算费用 ¥{float(u.get('cost_cny') or 0):.4f}"
-        )
-        rows = []
-        for t in res.trace:
-            rows.append({
-                "步": t["step"],
-                "阶段": t["phase"],
-                "工具": t["tool"],
-                "耗时(ms)": t["latency_ms"],
-                "成功": "是" if t["ok"] else "否",
-                "说明": str(t.get("result") or t.get("error") or "")[:160],
-            })
-        if rows:
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-        if res.run_file and Path(res.run_file).exists():
-            st.download_button(
-                "下载运行记录（JSON，含行程/预算/校验/轨迹）",
-                Path(res.run_file).read_text(encoding="utf-8"),
-                file_name=Path(res.run_file).name,
-                mime="application/json",
-                width="stretch",
-                key=f"dl_json_{res.run_file}",
-            )
 
 
 def render_result(res: AgentResult) -> None:
@@ -354,7 +309,3 @@ if pending:
     res = run_agent(pending)
     ss.turns.append({"role": "assistant", "result": res})
     st.rerun()
-
-# 侧栏小接口：调用轨迹与运行记录 JSON（放在侧栏底部，不打扰主界面）
-with trace_slot:
-    render_trace_sidebar(ss.last_result)
