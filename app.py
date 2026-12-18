@@ -1,4 +1,4 @@
-"""Streamlit 单页 Demo：旅行规划 Agent（参数侧栏 / 对话区 / 行程卡片 / 预算表 / Trace 展开）。
+"""Streamlit 单页 Demo：旅行规划助手（参数侧栏 / 对话区 / 行程卡片 / 预算表）。
 
 启动：streamlit run app.py
 """
@@ -17,7 +17,7 @@ from agent.loop import AgentResult, TravelAgent
 from agent.render import CHECK_LABELS, friendly_source
 from tools.attractions import supported_cities
 
-st.set_page_config(page_title="旅行规划 Agent · 多约束行程规划", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="旅行规划助手", layout="wide", initial_sidebar_state="expanded")
 
 cfg = get_settings()
 ss = st.session_state
@@ -38,7 +38,7 @@ EXAMPLES = [
 # 侧栏
 # ==========================================================================
 with st.sidebar:
-    st.markdown("### 旅行规划 Agent")
+    st.markdown("### 旅行规划助手")
     st.caption("多步推理与工具调用 · 预算自动核算 · 约束校验与重排")
 
     st.divider()
@@ -195,7 +195,7 @@ def render_result(res: AgentResult) -> None:
     ctx = res.context or {}
 
     # ---- 头部指标 ----
-    m1, m2, m3, m4 = st.columns(4)
+    m1, m2, m3 = st.columns(3)
     m1.metric("行程天数", f"{len(days_plan)} 天")
     if budget.get("limit") is not None:
         m2.metric("预计总花费", f"¥{budget.get('total', 0):.0f}", delta=f"预算上限 ¥{budget['limit']:.0f}", delta_color="off")
@@ -204,7 +204,6 @@ def render_result(res: AgentResult) -> None:
     else:
         m2.metric("预计总花费", f"¥{budget.get('total', 0):.0f}")
         m3.metric("预算上限", "不限")
-    m4.metric("约束校验", "全部通过" if passed else f"{sum(1 for v in checks.values() if v)}/{len(checks)} 项通过")
 
     if checks:
         badges = "　".join(
@@ -219,7 +218,7 @@ def render_result(res: AgentResult) -> None:
     no_fc = [d.get("date") for d in days_plan if (d.get("weather") or "") == "未获取预报"]
     if no_fc:
         st.info(
-            f"天气说明：{'、'.join(str(x) for x in no_fc)} 的天气预报未获取（高德天气预报约覆盖未来 3–4 天，超出范围不编造），"
+            f"天气说明：{'、'.join(str(x) for x in no_fc)} 的天气预报暂未获取（高德天气预报约覆盖未来 3–4 天），"
             "行程中已标注「未获取预报」，请出行前自行确认天气；这些日期不做强制室内要求，但仍给出了雨天备选。"
         )
 
@@ -308,10 +307,10 @@ def render_result(res: AgentResult) -> None:
 # ==========================================================================
 # 页面渲染
 # ==========================================================================
-st.markdown("## 旅行规划 Agent　·　多约束行程规划")
+st.markdown("## 旅行规划助手")
 st.caption(
-    "输入一句旅行需求：Agent 会自动查天气、查景点、算路线、算预算，程序校验不通过时自动重排，最终给出可核对的每日行程与预算表。"
-    "　当前覆盖城市：北京 / 西安 / 呼和浩特；门票与开放时间以景区官方公告为准。"
+    "输入一句旅行需求：助手会自动查天气、查景点、算路线、算预算，程序校验不通过时自动重排，最终给出可核对的每日行程与预算表。"
+    "　当前覆盖城市：北京 / 西安 / 呼和浩特 / 大连 / 沈阳；门票与开放时间以景区官方公告为准。"
 )
 if not cfg.llm_ready():
     st.error("系统尚未完成配置，请检查项目根目录的 .env 后刷新本页。")

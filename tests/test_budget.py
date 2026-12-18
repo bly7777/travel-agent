@@ -54,3 +54,21 @@ def test_helpers():
     assert "2 成人" in party_text({"adults": 2})
     md = format_budget_markdown(compute_budget("西安", 2, {"adults": 1}, limit=1000, origin="西安"))
     assert "合计" in md and "预算上限" in md
+
+
+def test_new_cities_budget_and_roundtrip():
+    from tools.budget import estimate_roundtrip_per_person
+
+    # 新增城市：大连、沈阳
+    per, desc = estimate_roundtrip_per_person("北京", "大连")
+    assert per == 840.0 and "大连" in desc
+    per2, _ = estimate_roundtrip_per_person("大连", "沈阳")
+    assert per2 == 250.0
+    # 未在参考价目表中的城市对走直线距离估算，仍给正数
+    per3, desc3 = estimate_roundtrip_per_person("北京", "大连")
+    assert per3 > 0 and desc3
+    b = compute_budget("大连", 2, {"adults": 2, "children": 0, "elderly": 0}, limit=3000, origin="沈阳", tickets_per_person=100)
+    assert verify_budget_sum(b)
+    assert b["breakdown"]["hotel"] == 380.0        # 1 晚 × 1 间 × 380
+    assert b["breakdown"]["food"] == 480.0         # 2 人 × 2 天 × 120
+    assert b["breakdown"]["transport_roundtrip"] == 500.0  # 250 × 2 人

@@ -18,7 +18,7 @@ REQUIRED_FIELDS = [
 def test_dataset_shape():
     rows = load_attractions()
     cities = supported_cities()
-    assert cities == ["北京", "西安", "呼和浩特"]
+    assert cities == ["北京", "西安", "呼和浩特", "大连", "沈阳"]
     for c in cities:
         n = len([r for r in rows if r["city"] == c])
         assert 10 <= n <= 15, f"{c} 景点数 {n} 不在 10–15"

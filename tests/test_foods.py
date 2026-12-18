@@ -4,7 +4,7 @@ from tools.foods import city_foods, foods_prompt_line, load_foods, meal_recommen
 def test_foods_dataset_complete():
     rows = load_foods()
     assert len(rows) >= 30
-    for city in ("北京", "西安", "呼和浩特"):
+    for city in ("北京", "西安", "呼和浩特", "大连", "沈阳"):
         cf = city_foods(city)
         for mt in ("早餐", "午餐", "晚餐", "小吃"):
             assert len(cf[mt]) >= 3, f"{city} {mt} 不足 3 种"
