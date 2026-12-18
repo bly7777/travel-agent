@@ -1,0 +1,11 @@
+# ---- 环境与缓存（不提交） ----
+.env
+cache/
+runs/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.streamlit/secrets.toml
+.DS_Store
