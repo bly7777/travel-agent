@@ -54,7 +54,10 @@ def test_missing_and_unsupported_city(base_date):
     assert "destination" in m and "days" in m and "origin" in m and "budget" in m
     assert s.unsupported_city == "成都"
     q = build_clarify_question(s, m, 0)
-    assert "成都" in q and "呼和浩特" in q and "预算" in q
+    assert "成都" in q and "北京" in q
+    assert "无法为「成都」排多约束行程" in q and "请换一个支持的目的地" in q
+    # 目的地不支持时只提示换城市，不再带“还需要确认几项信息”及编号列表
+    assert "还需要确认几项信息" not in q and "1." not in q and "预算" not in q
 
 
 def test_unparseable_date_hint(base_date):
