@@ -309,6 +309,13 @@ def missing_slots(s: Slots) -> list[str]:
 
 def build_clarify_question(s: Slots, missing: list[str], attempt: int) -> str:
     """模板化追问（程序生成，避免 LLM 追问跑偏）。"""
+    if s.unsupported_city:
+        # 目的地不在覆盖城市内：只提示换城市，不再附带“还需要确认几项信息”等追问
+        return (
+            f"目前本地景点库只覆盖「{' / '.join(supported_cities())}」，"
+            f"暂时无法为「{s.unsupported_city}」排多约束行程。\n"
+            "请换一个支持的目的地（直接回复城市名即可）。"
+        )
     known: list[str] = []
     if s.destination and not s.unsupported_city:
         known.append(f"目的地 {s.destination}")
@@ -337,8 +344,6 @@ def build_clarify_question(s: Slots, missing: list[str], attempt: int) -> str:
         lines.append("还差一点信息就能开始规划了：")
     for i, k in enumerate(missing, 1):
         lines.append(f"{i}. {prompts[k]}")
-    if s.unsupported_city:
-        lines.insert(0, f"目前本地景点库只覆盖「{' / '.join(supported_cities())}」，暂时无法为「{s.unsupported_city}」排多约束行程，请换一个目的地。")
     if known:
         lines.append("已了解：" + "，".join(known) + "。")
     lines.append("可以一次说完，例如：『从北京出发，下周三去西安玩3天，2个人，预算4500，不想太赶』。")
