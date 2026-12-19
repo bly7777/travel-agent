@@ -289,7 +289,8 @@ for idx, turn in enumerate(ss.turns):
         with st.chat_message("assistant"):
             if res.status == "clarify":
                 st.markdown(res.question or res.answer)
-                if idx == last_idx:
+                _ctx = res.context if isinstance(res.context, dict) else {}
+                if idx == last_idx and _ctx.get("destination") and not _ctx.get("unsupported_city"):
                     if st.button(
                         "直接开始处理", key=f"use_defaults_{idx}",
                         help="未提供的出发日期、天数、预算等按常见默认值继续，并在结果中注明。",
