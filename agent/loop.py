@@ -78,12 +78,15 @@ class TravelAgent:
         mode: str | None = None,
         base_date: Any | None = None,
         on_event: Callable[[str, Any], None] | None = None,
+        ablation: set[str] | list[str] | None = None,
     ):
         self.settings = settings or get_settings()
         self.llm = llm if llm is not None else LLMClient(self.settings)
         self.mode = (mode or self.settings.effective_amap_mode()).lower()
         self.base_date = base_date or base_today(self.settings.eval_base_date)
         self.on_event = on_event
+        # 消融实验开关（仅评测用；默认全部关闭）：no_library / no_weather / no_verify / no_maps
+        self.ablation: set[str] = set(ablation or [])
 
         self._utterances: list[str] = []
         self._clarify_round = 0
@@ -197,6 +200,22 @@ class TravelAgent:
         # 3) 进入 ReAct 规划
         return self._run_planning(self._build_ctx(slots), slots)
 
+    def _available_tools(self) -> list[dict[str, Any]]:
+        """按消融开关过滤可用工具（默认返回全部 7 个工具）。"""
+        excluded: set[str] = set()
+        if "no_library" in self.ablation:
+            excluded.add("find_attractions")
+        if "no_weather" in self.ablation:
+            excluded.add("get_weather")
+        if "no_maps" in self.ablation:
+            excluded.update({"search_pois", "route"})
+        return [t for t in TOOL_SCHEMAS if t["function"]["name"] not in excluded]
+
+    def _system_prompt(self) -> str:
+        if not self.ablation:
+            return SYSTEM_PROMPT
+        return SYSTEM_PROMPT + "\n\n【本次运行说明】部分工具不可用，请只使用本轮提供的工具；缺失的信息按常识合理估算，并在对应 note 中注明（如“估算”）。"
+
     def _build_ctx(self, slots: Slots) -> dict[str, Any]:
         ctx = slots_to_context(slots, self.base_date, self.settings.daily_max_activity_h)
         ctx["amap_mode"] = self.mode
@@ -248,8 +267,9 @@ class TravelAgent:
 
     # ------------------------------------------------------------------
     def _run_planning(self, ctx: dict[str, Any], slots: Slots) -> AgentResult:
+        tools = self._available_tools()
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": self._system_prompt()},
             {"role": "user", "content": build_task_prompt(ctx)},
         ]
         max_calls = int(self.settings.max_steps) + int(self.settings.max_replan) + 3
@@ -263,7 +283,7 @@ class TravelAgent:
         while llm_calls < max_calls and final is None:
             phase = "plan" if replan_rounds == 0 else "replan"
             try:
-                resp = self.llm.chat(messages, tools=TOOL_SCHEMAS, tool_choice="auto", temperature=0.2)
+                resp = self.llm.chat(messages, tools=tools, tool_choice="auto", temperature=0.2)
             except BudgetExceeded as e:
                 return self._error_result(str(e), ctx)
             except LLMError as e:
@@ -350,9 +370,10 @@ class TravelAgent:
                         ok=outcome["passed"], latency_ms=outcome["latency_ms"],
                         error=None if outcome["passed"] else "; ".join(v["message"] for v in outcome["violations"])[:300],
                     )
-                    if outcome["passed"]:
+                    if outcome["passed"] or "no_verify" in self.ablation:
                         final = outcome
-                        messages.append({"role": "tool", "tool_call_id": tc_id, "content": json.dumps({"ok": True, "message": "行程已通过全部程序校验"}, ensure_ascii=False)})
+                        note_msg = "行程已通过全部程序校验" if outcome["passed"] else "本次运行关闭校验重排，直接采用首次提交的行程（违规项仅用于评测记录）"
+                        messages.append({"role": "tool", "tool_call_id": tc_id, "content": json.dumps({"ok": outcome["passed"], "message": note_msg}, ensure_ascii=False)})
                         continue
                     # 结构性超预算（不含门票的基础花费已超上限）：继续重排无意义，直接输出带标注的最佳版本
                     codes = {v.get("code") for v in outcome["violations"]}
@@ -644,6 +665,7 @@ class TravelAgent:
                 "timestamp": now.isoformat(timespec="seconds"),
                 "status": res.status,
                 "amap_mode": self.mode,
+                "ablation": sorted(self.ablation),
                 "base_date": self.base_date.isoformat(),
                 "model": getattr(self.llm, "settings", None).llm_model if hasattr(self.llm, "settings") else None,
                 "context": res.context,
